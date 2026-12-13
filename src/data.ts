@@ -12,7 +12,7 @@ export interface FuelEntry {
   pricePerLiterTenthCents: number; grade: string; isFullTank: boolean; station: string | null
   receiptPhotoUri: string | null; note: string | null; createdAt: number
 }
-export interface OdometerReading { vehicleId: string; date: IsoDate; odometerKm: number }
+export interface OdometerReading { vehicleId: string; date: IsoDate; odometerKm: number; source: string }
 export interface ServiceItem {
   id: string; vehicleId: string; name: string; intervalKm: number | null; intervalMonths: number | null
   lastDoneDate: IsoDate | null; lastDoneKm: number | null
@@ -110,7 +110,7 @@ export async function loadAll(sb: SupabaseClient): Promise<AllData> {
   const [vehicles, fuel, odometer, serviceItems, serviceRecords, serviceRecordItems, deadlines, expenses, documents] = await Promise.all([
     all<Vehicle>(sb, 'vehicles', 'id,name,fuelType,make,model,variant,licensePlate,firstRegistration,accentPalette,archived'),
     all<FuelEntry>(sb, 'fuel_entries', 'id,vehicleId,date,odometerKm,liters,totalPriceCents,pricePerLiterTenthCents,grade,isFullTank,station,receiptPhotoUri,note,createdAt'),
-    all<OdometerReading>(sb, 'odometer_readings', 'id,vehicleId,date,odometerKm'),
+    all<OdometerReading>(sb, 'odometer_readings', 'id,vehicleId,date,odometerKm,source'),
     all<ServiceItem>(sb, 'service_items', 'id,vehicleId,name,intervalKm,intervalMonths,lastDoneDate,lastDoneKm'),
     all<ServiceRecord>(sb, 'service_records', 'id,vehicleId,date,odometerKm,workshop,positions,costCents,invoiceUri'),
     all<ServiceRecordItem>(sb, 'service_record_items', 'id,serviceRecordId,serviceItemId'),

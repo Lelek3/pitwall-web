@@ -1,4 +1,4 @@
-import { CHART_MONTHS, isRunning, monthTotal, monthlyFixedCents, nextDate, sortedForList, summary, type CostPeriod } from '../calc/costs.ts'
+import { CHART_MONTHS, type CostPerKm, isRunning, monthTotal, monthlyFixedCents, nextDate, sortedForList, summary, type CostPeriod } from '../calc/costs.ts'
 import { litersPer100Km } from '../calc/consumption.ts'
 import { yearMonth, type IsoDate } from '../calc/dates.ts'
 import type { DueStatus } from '../calc/due.ts'
@@ -84,7 +84,7 @@ export function home(ctx: Ctx): HTMLElement {
       h('div', { class: 'hero-stats' },
         stat('km-Stand', ov.currentKm != null ? fmt.number(ov.currentKm) : dash),
         stat('Ø-Verbrauch', ov.avgConsumption != null ? fmt.number(ov.avgConsumption, 1) : dash),
-        stat('Kosten pro km', ov.costPerKmCents != null ? fmt.euros(ov.costPerKmCents) : dash),
+        stat('Kosten pro km', ov.perKm.totalCents != null ? fmt.euros(ov.perKm.totalCents) : dash),
       ),
       ov.avgConsumption != null ? h('div', { class: 'hero-note' }, 'Ø-Verbrauch in L/100 km, voll bis voll') : null,
     ),
@@ -155,9 +155,10 @@ export function costs(ctx: Ctx): HTMLElement {
       h('div', { class: 'hero-stats' },
         stat('Gesamt', fmt.euros(s.totalCents, false)),
         stat('Pro Monat', s.perMonthCents != null ? fmt.euros(s.perMonthCents, false) : dash),
-        stat('Pro km', ctx.ov.costPerKmCents != null ? fmt.euros(ctx.ov.costPerKmCents) : dash),
+        stat('Pro km', ctx.ov.perKm.totalCents != null ? fmt.euros(ctx.ov.perKm.totalCents) : dash),
       ),
-      fixed > 0 ? h('div', { class: 'hero-note' }, `Laufende Fixkosten: ${fmt.euros(fixed)} pro Monat`) : null,
+      h('div', { class: 'hero-note' }, perKmLines(ctx.ov.perKm).map((t) => h('div', {}, t)),
+        fixed > 0 ? h('div', {}, `Laufende Fixkosten: ${fmt.euros(fixed)} pro Monat`) : null),
     ),
     toggle,
     s.months.length
@@ -187,6 +188,17 @@ export function costs(ctx: Ctx): HTMLElement {
         }))
       : empty('Noch keine Ausgaben. Tankungen und Werkstattbesuche zählen automatisch mit.')),
   )
+}
+
+/** Aufteilung von „pro km“ wie in der App. */
+function perKmLines(p: CostPerKm): string[] {
+  const fuel = p.fuelCents != null
+    ? `Sprit: ${fmt.euros(p.fuelCents)}/km, aus dem Tankbuch`
+    : 'Sprit: erscheint nach zwei Volltankungen mit mindestens 100\u202Fkm dazwischen.'
+  const other = p.otherCents != null && p.since != null && p.distanceKm != null
+    ? `Sonstiges: ${fmt.euros(p.otherCents)}/km seit ${p.sinceIsPurchase ? 'dem Kauf ' : ''}${fmt.sinceDate(p.since)} (${fmt.km(p.distanceKm)})`
+    : 'Sonstiges: erscheint, sobald 100\u202Fkm seit dem ersten km-Stand bekannt sind. Tipp: Kaufdatum und km beim Kauf in der App eintragen.'
+  return [fuel, other]
 }
 
 // Wartung --------------------------------------------------------------------------------------------------------------

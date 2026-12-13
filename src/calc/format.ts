@@ -33,6 +33,12 @@ export function date(value: IsoDate): string {
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 
+/** Startpunkt: am Monatsersten nur Monat/Jahr („09/2024“), sonst das volle Datum (wie in der App). */
+export function sinceDate(value: IsoDate): string {
+  const [y, m, d] = value.split('-')
+  return d === '01' ? `${m}/${y}` : `${d}.${m}.${y}`
+}
+
 /** "2027-01" → "Januar 2027" */
 export function monthYear(value: YearMonth): string {
   const [y, m] = value.split('-').map(Number)

@@ -1,5 +1,5 @@
 import { average, segments, type ConsumptionSegment } from './consumption.ts'
-import { costPerKmCents, items, type CostItem, type ExpenseLike } from './costs.ts'
+import { costPerKm, items, type CostItem, type CostPerKm, type ExpenseLike, type KmPoint } from './costs.ts'
 import { daysBetween, maxDate, type IsoDate } from './dates.ts'
 import { nextService, rank, statusForDate, type DueStatus, type ServiceDue } from './due.ts'
 import type { FuelLike } from './consumption.ts'
@@ -7,7 +7,7 @@ import type { FuelLike } from './consumption.ts'
 /** Eingaben eines Fahrzeugs; Felder wie in der Datenbank. */
 export interface VehicleInput {
   fuel: (FuelLike & { pricePerLiterTenthCents: number })[]
-  odometer: { odometerKm: number }[]
+  odometer: { date: IsoDate; odometerKm: number; source: string }[]
   serviceItems: { id: string; name: string; intervalKm: number | null; intervalMonths: number | null; lastDoneDate: IsoDate | null; lastDoneKm: number | null }[]
   serviceRecords: { id: string; date: IsoDate; odometerKm: number | null; costCents: number }[]
   serviceRecordItems: { serviceRecordId: string; serviceItemId: string }[]
@@ -21,23 +21,19 @@ export interface DeadlineRow<D> { deadline: D; days: number; status: DueStatus }
 export interface VehicleOverview<I, D> {
   /** Höchster bekannter km-Stand aus km-Ständen, Tankbuch und Werkstatt (wie observeCurrentKm). */
   currentKm: number | null
-  firstKm: number | null
   segments: ConsumptionSegment[]
   avgConsumption: number | null
   /** Ø-Literpreis über alle Tankungen, in Zehntelcent. */
   avgPriceTenthCents: number | null
   fuelTotalCents: number
   costItems: CostItem[]
-  costPerKmCents: number | null
+  perKm: CostPerKm
   plan: PlanRow<I>[]
   deadlines: DeadlineRow<D>[]
 }
 
 const maxOf = (values: (number | null)[]): number | null =>
   values.reduce<number | null>((m, v) => (v == null ? m : m == null || v > m ? v : m), null)
-const minOf = (values: (number | null)[]): number | null =>
-  values.reduce<number | null>((m, v) => (v == null ? m : m == null || v < m ? v : m), null)
-
 /** „Zuletzt erledigt“: spätester Stand aus der Position selbst und allen Besuchen, bei denen sie abgehakt wurde. */
 export function withLastDone<I extends VehicleInput['serviceItems'][number]>(
   list: I[], records: VehicleInput['serviceRecords'], links: VehicleInput['serviceRecordItems'],
@@ -68,24 +64,24 @@ export function overview<I extends VehicleInput['serviceItems'][number], D exten
   input: VehicleInput & { serviceItems: I[]; deadlines: D[] },
   today: IsoDate,
 ): VehicleOverview<I, D> {
-  const currentKm = maxOf([
-    ...input.odometer.map((o) => o.odometerKm), ...input.fuel.map((f) => f.odometerKm), ...input.serviceRecords.map((r) => r.odometerKm),
-  ])
-  const firstKm = minOf([...input.odometer.map((o) => o.odometerKm), ...input.fuel.map((f) => f.odometerKm)])
+  const points: KmPoint[] = [
+    ...input.odometer.map((o) => ({ date: o.date, km: o.odometerKm, purchase: o.source === 'PURCHASE' })),
+    ...input.fuel.map((f) => ({ date: f.date, km: f.odometerKm, purchase: false })),
+    ...input.serviceRecords.flatMap((r) => (r.odometerKm != null ? [{ date: r.date, km: r.odometerKm, purchase: false }] : [])),
+  ]
+  const currentKm = maxOf(points.map((p) => p.km))
   const segs = segments(input.fuel)
   const liters = input.fuel.reduce((s, f) => s + f.liters, 0)
   const fuelTotal = input.fuel.reduce((s, f) => s + f.totalPriceCents, 0)
   const costItems = items(input.fuel, input.serviceRecords, input.expenses, today)
-  const totalCosts = costItems.reduce((s, i) => s + i.cents, 0)
   return {
     currentKm,
-    firstKm,
     segments: segs,
     avgConsumption: average(segs),
     avgPriceTenthCents: liters > 0 ? Math.round((fuelTotal * 10) / liters) : null,
     fuelTotalCents: fuelTotal,
     costItems,
-    costPerKmCents: costPerKmCents(totalCosts, firstKm, currentKm),
+    perKm: costPerKm(segs, costItems, points, currentKm),
     plan: planRows(withLastDone(input.serviceItems, input.serviceRecords, input.serviceRecordItems), currentKm, today),
     deadlines: [...input.deadlines]
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))

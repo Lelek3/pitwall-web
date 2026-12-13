@@ -137,10 +137,54 @@ export function sortedForList<T extends ExpenseLike>(expenses: T[], today: IsoDa
   })
 }
 
-/** Kosten pro km in Cent; `null` unter 100 km Strecke (wie CostCalculator). */
-export function costPerKmCents(totalCents: number, firstKm: number | null, lastKm: number | null, minDistanceKm = 100): number | null {
-  if (firstKm == null || lastKm == null) return null
-  const distance = lastKm - firstKm
-  if (distance < minDistanceKm) return null
-  return Math.round(totalCents / distance)
+export const MIN_DISTANCE_KM = 100
+
+/** Bekannter km-Stand mit Datum; [purchase] = Stand beim Kauf. */
+export interface KmPoint { date: IsoDate; km: number; purchase: boolean }
+
+/** Kosten pro km in Cent, getrennt nach Sprit (aus dem Tankbuch) und Sonstigem (seit Kauf bzw. erstem km-Stand). */
+export interface CostPerKm {
+  fuelCents: number | null
+  otherCents: number | null
+  since: IsoDate | null
+  sinceIsPurchase: boolean
+  distanceKm: number | null
+  /** Summe beider Teile; nur wenn beide bekannt sind. */
+  totalCents: number | null
+}
+
+/** Startpunkt: Stand beim Kauf (jüngster), sonst der früheste bekannte km-Stand (wie CostCalculator.start). */
+export function start(points: KmPoint[]): KmPoint | null {
+  const purchases = points.filter((p) => p.purchase)
+  if (purchases.length > 0) return purchases.reduce((a, b) => (b.date > a.date ? b : a))
+  if (points.length === 0) return null
+  return points.reduce((a, b) => (b.date < a.date || (b.date === a.date && b.km < a.km) ? b : a))
+}
+
+/**
+ * Wie CostCalculator.costPerKm in der App: Sprit = Kosten der Abschnitte voll bis voll ÷ deren Strecke;
+ * Sonstiges = Werkstatt und Ausgaben ab dem Startpunkt ÷ km seitdem.
+ */
+export function costPerKm(
+  segments: { startKm: number; endKm: number; costCents: number }[],
+  list: CostItem[],
+  points: KmPoint[],
+  currentKm: number | null,
+): CostPerKm {
+  const fuelKm = segments.reduce((s, x) => s + (x.endKm - x.startKm), 0)
+  const fuel = fuelKm >= MIN_DISTANCE_KM ? Math.round(segments.reduce((s, x) => s + x.costCents, 0) / fuelKm) : null
+  const from = start(points)
+  const distance = from != null && currentKm != null ? currentKm - from.km : null
+  let other: number | null = null
+  if (from != null && distance != null && distance >= MIN_DISTANCE_KM) {
+    other = Math.round(total(list.filter((i) => i.group !== 'fuel' && i.date >= from.date)) / distance)
+  }
+  return {
+    fuelCents: fuel,
+    otherCents: other,
+    since: from?.date ?? null,
+    sinceIsPurchase: from?.purchase === true,
+    distanceKm: other != null ? distance : null,
+    totalCents: fuel != null && other != null ? fuel + other : null,
+  }
 }
